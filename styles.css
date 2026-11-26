@@ -4778,3 +4778,111 @@ input:focus, textarea:focus { border-color: var(--primary); }
 .thesis-highlight b {
     color: #047857;
 }
+
+/* ==========================================
+   4-SKILL ROTATION & LESSON SUGGESTIONS (SPEAKING - LISTENING - WRITING - READING)
+   ========================================== */
+.skill-pills-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+.skill-pill-hint {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.skill-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    transition: all 0.2s ease;
+}
+.skill-pill:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+}
+.skill-pill.active {
+    box-shadow: 0 0 0 2px var(--primary);
+}
+.skill-pill-speaking {
+    color: #7C3AED !important;
+    background-color: #F5F3FF !important;
+    border-color: #DDD6FE !important;
+}
+.skill-pill-speaking:hover { background-color: #EDE9FE !important; }
+
+.skill-pill-listening {
+    color: #0284C7 !important;
+    background-color: #F0F9FF !important;
+    border-color: #BAE6FD !important;
+}
+.skill-pill-listening:hover { background-color: #E0F2FE !important; }
+
+.skill-pill-writing {
+    color: #D97706 !important;
+    background-color: #FFFBEB !important;
+    border-color: #FDE68A !important;
+}
+.skill-pill-writing:hover { background-color: #FEF3C7 !important; }
+
+.skill-pill-reading {
+    color: #059669 !important;
+    background-color: #ECFDF5 !important;
+    border-color: #A7F3D0 !important;
+}
+.skill-pill-reading:hover { background-color: #D1FAE5 !important; }
+
+.skill-pill-auto {
+    color: #2563EB !important;
+    background-color: #EFF6FF !important;
+    border-color: #BFDBFE !important;
+    font-style: italic;
+}
+.skill-pill-auto:hover { background-color: #DBEAFE !important; }
+
+.content-suggestions-box {
+    margin-top: 8px;
+    padding: 10px;
+    background: var(--bg-surface);
+    border: 1.5px dashed var(--border-color);
+    border-radius: var(--radius-md);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    transition: var(--transition);
+}
+.content-suggestions-box.hidden {
+    display: none !important;
+}
+.content-suggestion-chip {
+    display: inline-block;
+    padding: 4px 10px;
+    font-size: 0.73rem;
+    font-weight: 600;
+    background: var(--bg-surface-hover);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    cursor: pointer;
+    color: var(--text-primary);
+    transition: all 0.15s ease;
+}
+.content-suggestion-chip:hover {
+    color: #2563EB;
+    border-color: #93C5FD;
+    background: #EFF6FF;
+    transform: translateY(-1px);
+}

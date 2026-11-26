@@ -14,7 +14,7 @@
     <!-- Canvas Confetti -->
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     
-    <link rel="stylesheet" href="styles.css?v=20261104_v12">
+    <link rel="stylesheet" href="styles.css?v=20261126_v1">
     <link rel="stylesheet" href="flower_garden.css?v=20261105_v20">
 </head>
 <body>
@@ -417,11 +417,24 @@
                 <div class="form-group mb-3">
                     <label>Chủ đề bài học (VD: SPEAKING LESSON 01):</label>
                     <input type="text" id="ld-topic" placeholder="Nhập chủ đề...">
+                    <div class="skill-pills-row" id="topic-skill-pills">
+                        <span class="skill-pill-hint"><i class="fa-solid fa-wand-magic-sparkles"></i> Gợi ý:</span>
+                        <button type="button" class="skill-pill skill-pill-speaking" data-skill="SPEAKING" onclick="applySkillToTopic('SPEAKING')"><i class="fa-solid fa-comments"></i> Speaking</button>
+                        <button type="button" class="skill-pill skill-pill-listening" data-skill="LISTENING" onclick="applySkillToTopic('LISTENING')"><i class="fa-solid fa-headphones"></i> Listening</button>
+                        <button type="button" class="skill-pill skill-pill-writing" data-skill="WRITING" onclick="applySkillToTopic('WRITING')"><i class="fa-solid fa-pen-fancy"></i> Writing</button>
+                        <button type="button" class="skill-pill skill-pill-reading" data-skill="READING" onclick="applySkillToTopic('READING')"><i class="fa-solid fa-book-open"></i> Reading</button>
+                    </div>
                 </div>
                 
                 <div class="form-group mb-3">
-                    <label>Nội dung buổi học:</label>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                        <label style="margin-bottom: 0;">Nội dung buổi học:</label>
+                        <button type="button" id="btn-toggle-content-suggestions" style="background: none; border: none; font-size: 0.78rem; color: var(--primary); font-weight: 700; cursor: pointer;">
+                            <i class="fa-solid fa-lightbulb"></i> Mẫu nội dung gợi ý
+                        </button>
+                    </div>
                     <textarea id="ld-content" rows="2" placeholder="VD: GETTING TO KNOW EACH OTHER"></textarea>
+                    <div id="content-suggestions-box" class="content-suggestions-box hidden"></div>
                 </div>
                 
                 <div class="form-group mb-3">
@@ -435,8 +448,16 @@
                 </div>
                 
                 <div class="form-group mb-3">
-                    <label>Tiết tới học gì:</label>
+                    <label>Tiết tới học gì (Xoay vòng 4 kỹ năng Speaking ➔ Listening ➔ Writing ➔ Reading):</label>
                     <input type="text" id="ld-next" placeholder="VD: LISTENING">
+                    <div class="skill-pills-row" id="next-skill-pills">
+                        <span class="skill-pill-hint"><i class="fa-solid fa-arrows-rotate"></i> Xoay vòng tiếp:</span>
+                        <button type="button" class="skill-pill skill-pill-speaking" data-skill="SPEAKING" onclick="applySkillToNext('SPEAKING')"><i class="fa-solid fa-comments"></i> Speaking</button>
+                        <button type="button" class="skill-pill skill-pill-listening" data-skill="LISTENING" onclick="applySkillToNext('LISTENING')"><i class="fa-solid fa-headphones"></i> Listening</button>
+                        <button type="button" class="skill-pill skill-pill-writing" data-skill="WRITING" onclick="applySkillToNext('WRITING')"><i class="fa-solid fa-pen-fancy"></i> Writing</button>
+                        <button type="button" class="skill-pill skill-pill-reading" data-skill="READING" onclick="applySkillToNext('READING')"><i class="fa-solid fa-book-open"></i> Reading</button>
+                        <button type="button" class="skill-pill skill-pill-auto" onclick="autoSuggestNextSkill()"><i class="fa-solid fa-rotate"></i> Tự động gợi ý</button>
+                    </div>
                 </div>
 
                 <div class="form-group mb-3">
@@ -498,6 +519,6 @@
 
     <script src="flower_definitions.js?v=20261105_v20"></script>
     <script src="flower_garden.js?v=20261105_v20"></script>
-    <script src="app.js?v=20261109_v1"></script>
+    <script src="app.js?v=20261126_v1"></script>
 </body>
 </html>

@@ -1533,6 +1533,249 @@ async function saveLessonDetailsData(dateStr, globalLessonNum) {
     return { classObj, record, topic, content, homework, note, next };
 }
 
+// ==========================================
+// 4-SKILL ROTATION & LESSON SUGGESTIONS ENGINE (SPEAKING -> LISTENING -> WRITING -> READING)
+// ==========================================
+const VSTEP_SKILLS_ROTATION = ['SPEAKING', 'LISTENING', 'WRITING', 'READING'];
+
+const VSTEP_SKILL_TEMPLATES = {
+    SPEAKING: {
+        skill: 'SPEAKING',
+        icon: 'fa-comments',
+        label: 'Speaking',
+        color: '#7C3AED',
+        defaultContents: [
+            'GETTING TO KNOW EACH OTHER & SPEAKING PART 01',
+            'SPEAKING PART 01: SOCIAL INTERACTION (CÔNG THỨC ANSWER + REASON + EXAMPLE)',
+            'SPEAKING PART 02: SOLUTION DISCUSSION (3 BƯỚC PHÂN TÍCH & QUY TẮC VÀNG)',
+            'SPEAKING PART 03: TOPIC DEVELOPMENT (TRIỂN KHAI SƠ ĐỒ TƯ DUY 3 BƯỚC)'
+        ],
+        defaultHomework: 'Thực hành tự giới thiệu bản thân & luyện phản xạ theo Bảng Lợi Ích.',
+        defaultNote: 'Các bạn nhớ xem lại nội dung bài đã học và luyện tập nói nhen. Có thể vào web cô đã thiết kế để ôn bài ạ.'
+    },
+    LISTENING: {
+        skill: 'LISTENING',
+        icon: 'fa-headphones',
+        label: 'Listening',
+        color: '#0284C7',
+        defaultContents: [
+            'PART 01: SHORT TALKS/CONVERSATIONS - DẠNG 01: CÂU HỎI MỤC ĐÍCH GIAO TIẾP',
+            'PART 01: SHORT TALKS/CONVERSATIONS - DẠNG 02: CÂU HỎI Ý CHÍNH',
+            'PART 01: SHORT TALKS/CONVERSATIONS - DẠNG 03: CÂU HỎI CHI TIẾT',
+            'PART 02: CONVERSATIONS - BÍ QUYẾT BẮT TỪ KHÓA & NHẬN DIỆN MỐI QUAN HỆ',
+            'PART 03: TALKS/LECTURES - KỸ THUẬT NOTE-TAKING THEO TỪ NỐI'
+        ],
+        defaultHomework: 'Example 03 & 04 (Nghe lại các ví dụ và làm bài tập trên web).',
+        defaultNote: '- Các bạn nhớ nghe lại các ví dụ, sau đó ghi chú câu chứa đáp án vào tài liệu của mình nhen ạ.\n- Các bạn sử dụng trang web để làm bài và học bài nhé.'
+    },
+    WRITING: {
+        skill: 'WRITING',
+        icon: 'fa-pen-fancy',
+        label: 'Writing',
+        color: '#D97706',
+        defaultContents: [
+            'CÁC THÀNH PHẦN CÂU CƠ BẢN (XÁC ĐỊNH S-V-O-C-A)',
+            'CÁC CẤU TRÚC CÂU CƠ BẢN & CÂU PHỨC NÂNG BAND',
+            'TASK 01: HƯỚNG DẪN 7 DẠNG THƯ & CÔNG THỨC MỞ BÀI/KẾT THƯ CHUẨN',
+            'TASK 02: HƯỚNG DẪN 4 DẠNG BÀI LUẬN & DÀN BÀI 3 PHÚT'
+        ],
+        defaultHomework: 'Làm bài tập trên web (10 câu trong phần LUYỆN TẬP).',
+        defaultNote: '- Các bạn vào trang web để ôn lý thuyết và làm bài tập nhé. Mọi người xem HƯỚNG DẪN HỌC ở phần TRANG CHỦ ạ.\n- Làm bài tập xong các bạn chụp kết quả gửi lên nhóm Zalo để xác nhận nhen.'
+    },
+    READING: {
+        skill: 'READING',
+        icon: 'fa-book-open',
+        label: 'Reading',
+        color: '#059669',
+        defaultContents: [
+            'TỔNG QUAN VỀ READING & CHIẾN LƯỢC QUẢN LÝ THỜI GIAN 15 PHÚT/BÀI',
+            'SKIMMING (ĐỌC LƯỚT Ý CHÍNH) & SCANNING (TÌM TỪ KHÓA)',
+            'DẠNG 01: CÂU HỎI TÌM Ý CHÍNH (MAIN IDEA / TITLE)',
+            'DẠNG 02: CÂU HỎI TÌM CHI TIẾT (FACTS & DETAILS / EXCEPT)',
+            'DẠNG 03: CÂU HỎI TỪ VỰNG NGỮ CẢNH (CONTEXTUAL VOCABULARY)'
+        ],
+        defaultHomework: 'Practice 01 & 02 (Làm bài tập đọc hiểu trên web).',
+        defaultNote: 'Các bạn nhớ xem lại nội dung lý thuyết, làm bài tập và học từ vựng nhé!'
+    }
+};
+
+function detectSkillFromText(text) {
+    if (!text || typeof text !== 'string') return null;
+    const clean = text.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (clean.includes('SPEAK') || clean.includes('NOI')) return 'SPEAKING';
+    if (clean.includes('LISTEN') || clean.includes('NGHE')) return 'LISTENING';
+    if (clean.includes('WRIT') || clean.includes('VIET')) return 'WRITING';
+    if (clean.includes('READ') || clean.includes('DOC')) return 'READING';
+    return null;
+}
+
+function getNextSkillInRotation(currSkill) {
+    const idx = VSTEP_SKILLS_ROTATION.indexOf(currSkill);
+    if (idx === -1) return VSTEP_SKILLS_ROTATION[0]; // fallback SPEAKING
+    return VSTEP_SKILLS_ROTATION[(idx + 1) % VSTEP_SKILLS_ROTATION.length];
+}
+
+function calculateLessonRotation(classObj, dateStr, globalLessonNum) {
+    const allDates = getCourseDates(classObj.schedule);
+    let dateIdx = allDates.indexOf(dateStr);
+    if (dateIdx === -1) {
+        dateIdx = globalLessonNum ? globalLessonNum - 1 : 0;
+    }
+
+    let detectedCurrentSkill = null;
+    
+    // 1. Check previous lessons in this class
+    for (let i = dateIdx - 1; i >= 0; i--) {
+        const prevDate = allDates[i];
+        const prevRecord = classObj.attendance && classObj.attendance[prevDate];
+        if (prevRecord && prevRecord.details) {
+            if (prevRecord.details.next) {
+                const s = detectSkillFromText(prevRecord.details.next);
+                if (s) {
+                    detectedCurrentSkill = s;
+                    break;
+                }
+            }
+            if (prevRecord.details.topic) {
+                const s = detectSkillFromText(prevRecord.details.topic);
+                if (s) {
+                    detectedCurrentSkill = getNextSkillInRotation(s);
+                    break;
+                }
+            }
+        }
+    }
+
+    // 2. Fallback to standard 4-skill modulo if no previous history
+    if (!detectedCurrentSkill) {
+        detectedCurrentSkill = VSTEP_SKILLS_ROTATION[dateIdx % 4];
+    }
+
+    // Calculate lesson cycle count for this skill
+    const cycle = Math.max(1, Math.floor(dateIdx / 4) + 1);
+    const lessonNumFormatted = String(cycle).padStart(2, '0');
+    const suggestedTopic = `${detectedCurrentSkill} LESSON ${lessonNumFormatted}`;
+
+    const nextSkill = getNextSkillInRotation(detectedCurrentSkill);
+    const suggestedNext = nextSkill;
+
+    return {
+        currentSkill: detectedCurrentSkill,
+        suggestedTopic,
+        nextSkill,
+        suggestedNext,
+        cycle
+    };
+}
+
+window.applySkillToTopic = function(skill, autoFillContent = false) {
+    const topicInput = document.getElementById('ld-topic');
+    const lessonNumEl = document.getElementById('ld-lesson-num');
+    const num = lessonNumEl ? parseInt(lessonNumEl.value, 10) : 1;
+    const cycle = Math.max(1, Math.floor((num - 1) / 4) + 1);
+    const numFormatted = String(cycle).padStart(2, '0');
+
+    if (topicInput) {
+        topicInput.value = `${skill} LESSON ${numFormatted}`;
+    }
+    
+    // Auto-update next skill accordingly
+    const nextSkill = getNextSkillInRotation(skill);
+    const nextInput = document.getElementById('ld-next');
+    if (nextInput) {
+        nextInput.value = nextSkill;
+    }
+    
+    updateActiveSkillPills(skill, nextSkill);
+    renderContentSuggestions(skill);
+
+    if (autoFillContent) {
+        const tmpl = VSTEP_SKILL_TEMPLATES[skill];
+        if (tmpl) {
+            const contentInput = document.getElementById('ld-content');
+            const hwInput = document.getElementById('ld-homework');
+            const noteInput = document.getElementById('ld-note');
+            if (contentInput && !contentInput.value.trim() && tmpl.defaultContents.length > 0) {
+                contentInput.value = tmpl.defaultContents[0];
+            }
+            if (hwInput && !hwInput.value.trim()) {
+                hwInput.value = tmpl.defaultHomework;
+            }
+            if (noteInput && !noteInput.value.trim()) {
+                noteInput.value = tmpl.defaultNote;
+            }
+        }
+    }
+};
+
+window.applySkillToNext = function(skill) {
+    const nextInput = document.getElementById('ld-next');
+    if (nextInput) {
+        nextInput.value = skill;
+    }
+    const topicVal = document.getElementById('ld-topic') ? document.getElementById('ld-topic').value : '';
+    const topicSkill = detectSkillFromText(topicVal);
+    updateActiveSkillPills(topicSkill, skill);
+};
+
+window.autoSuggestNextSkill = function() {
+    const topicVal = document.getElementById('ld-topic') ? document.getElementById('ld-topic').value : '';
+    const currSkill = detectSkillFromText(topicVal) || 'SPEAKING';
+    const nextSkill = getNextSkillInRotation(currSkill);
+    const nextInput = document.getElementById('ld-next');
+    if (nextInput) {
+        nextInput.value = nextSkill;
+    }
+    updateActiveSkillPills(currSkill, nextSkill);
+    if (typeof showToast === 'function') {
+        showToast(`✨ Đã gợi ý tiết tới: ${nextSkill}`);
+    }
+};
+
+function updateActiveSkillPills(topicSkill, nextSkill) {
+    document.querySelectorAll('#topic-skill-pills .skill-pill').forEach(btn => {
+        if (btn.dataset.skill === topicSkill) btn.classList.add('active');
+        else btn.classList.remove('active');
+    });
+    document.querySelectorAll('#next-skill-pills .skill-pill').forEach(btn => {
+        if (btn.dataset.skill === nextSkill) btn.classList.add('active');
+        else btn.classList.remove('active');
+    });
+}
+
+function renderContentSuggestions(skill) {
+    const box = document.getElementById('content-suggestions-box');
+    if (!box) return;
+    const tmpl = VSTEP_SKILL_TEMPLATES[skill];
+    if (!tmpl || !tmpl.defaultContents || tmpl.defaultContents.length === 0) {
+        box.innerHTML = '';
+        box.classList.add('hidden');
+        return;
+    }
+    box.innerHTML = `
+        <div style="width:100%; font-size:0.75rem; color:var(--text-secondary); margin-bottom:4px; font-weight:700;">
+            <i class="fa-solid fa-list-check" style="color:${tmpl.color};"></i> Bấm để chọn nhanh nội dung mẫu cho ${tmpl.label}:
+        </div>
+        ${tmpl.defaultContents.map(c => `
+            <span class="content-suggestion-chip" onclick="fillLessonContent('${c.replace(/'/g, "\\'")}', '${tmpl.defaultHomework.replace(/'/g, "\\'")}', '${tmpl.defaultNote.replace(/\n/g, '\\n').replace(/'/g, "\\'")}')">
+                ${c}
+            </span>
+        `).join('')}
+    `;
+}
+
+window.fillLessonContent = function(content, defaultHw, defaultNote) {
+    const contentInput = document.getElementById('ld-content');
+    if (contentInput) contentInput.value = content;
+    const hwInput = document.getElementById('ld-homework');
+    if (hwInput && !hwInput.value.trim() && defaultHw) hwInput.value = defaultHw;
+    const noteInput = document.getElementById('ld-note');
+    if (noteInput && !noteInput.value.trim() && defaultNote) noteInput.value = defaultNote;
+    if (typeof showToast === 'function') {
+        showToast('✨ Đã áp dụng mẫu nội dung bài học!');
+    }
+};
+
 // Generate Announcement Logic
 window.openLessonDetails = async function(dateStr, globalLessonNum) {
     const classObj = appState.classes.find(c => c.id === appState.selectedClassId);
@@ -1548,12 +1791,58 @@ window.openLessonDetails = async function(dateStr, globalLessonNum) {
     document.getElementById('ld-date').value = dateStr;
     document.getElementById('ld-lesson-num').value = globalLessonNum;
     
-    document.getElementById('ld-topic').value = details.topic || '';
+    // 4-Skill Rotation Calculation (SPEAKING -> LISTENING -> WRITING -> READING)
+    const rotation = calculateLessonRotation(classObj, dateStr, globalLessonNum);
+
+    // If topic is empty, suggest standard topic based on rotation
+    const initialTopic = (details.topic && details.topic.trim()) ? details.topic : rotation.suggestedTopic;
+    document.getElementById('ld-topic').value = initialTopic;
+    
     document.getElementById('ld-content').value = details.content || '';
     document.getElementById('ld-homework').value = details.homework || '';
     document.getElementById('ld-note').value = details.note || '';
-    document.getElementById('ld-next').value = details.next || '';
     
+    // If next lesson is empty, automatically suggest the next skill according to the rotation!
+    const initialNext = (details.next && details.next.trim()) ? details.next : rotation.suggestedNext;
+    document.getElementById('ld-next').value = initialNext;
+    
+    // Update active badges & content suggestions
+    const currentSkill = detectSkillFromText(initialTopic) || rotation.currentSkill;
+    const nextSkill = detectSkillFromText(initialNext) || rotation.nextSkill;
+    updateActiveSkillPills(currentSkill, nextSkill);
+    renderContentSuggestions(currentSkill);
+
+    // Realtime listener on ld-topic: when teacher types or changes topic, auto-adapt ld-next
+    const topicInput = document.getElementById('ld-topic');
+    if (topicInput && !topicInput._hasRotationListener) {
+        topicInput._hasRotationListener = true;
+        topicInput.addEventListener('input', () => {
+            const detected = detectSkillFromText(topicInput.value);
+            if (detected) {
+                const nextExpected = getNextSkillInRotation(detected);
+                const nextInput = document.getElementById('ld-next');
+                if (nextInput) {
+                    const currentNextSkill = detectSkillFromText(nextInput.value);
+                    if (!nextInput.value.trim() || currentNextSkill) {
+                        nextInput.value = nextExpected;
+                    }
+                }
+                updateActiveSkillPills(detected, detectSkillFromText(nextInput ? nextInput.value : '') || nextExpected);
+                renderContentSuggestions(detected);
+            }
+        });
+    }
+
+    // Toggle content suggestions button
+    const btnToggleSugg = document.getElementById('btn-toggle-content-suggestions');
+    if (btnToggleSugg && !btnToggleSugg._hasClickListener) {
+        btnToggleSugg._hasClickListener = true;
+        btnToggleSugg.addEventListener('click', () => {
+            const box = document.getElementById('content-suggestions-box');
+            if (box) box.classList.toggle('hidden');
+        });
+    }
+
     // Load existing photos from IndexedDB or fallback
     let photos = await loadPhotosFromStorage(classObj.id, dateStr);
     if ((!photos || photos.length === 0) && record && record.images && record.images.length > 0) {
