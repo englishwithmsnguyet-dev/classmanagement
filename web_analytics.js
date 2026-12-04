@@ -186,6 +186,67 @@
     return `${m}p`;
   }
 
+  function downloadHtmlAsExcel(filename, titleText, headers, rows, rowColors) {
+    const thead = '<tr>' + headers.map(h =>
+      `<th style="background:#1e3a8a;color:#ffffff;font-weight:bold;padding:8px 10px;border:1px solid #cbd5e1;text-align:left;">${escHtml(h)}</th>`
+    ).join('') + '</tr>';
+
+    const tbody = rows.map((r, idx) => {
+      const bg = (rowColors && rowColors[idx]) || '#ffffff';
+      return '<tr>' + r.map(cell =>
+        `<td style="background:${bg};color:#0f172a;padding:7px 10px;border:1px solid #cbd5e1;vertical-align:top;mso-number-format:'\\@';">${escHtml(cell)}</td>`
+      ).join('') + '</tr>';
+    }).join('');
+
+    const html = `<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="UTF-8"><style>table{border-collapse:collapse;font-family:Arial,sans-serif;font-size:11pt;}</style></head><body><table><tr><td colspan="${headers.length}" style="font-size:14pt;font-weight:bold;padding:10px;background:#e0e7ff;color:#1e3a8a;border:1px solid #cbd5e1;">${escHtml(titleText)}</td></tr>${thead}${tbody}</table></body></html>`;
+
+    const blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 300);
+  }
+
+  function exportFilteredTableToExcel() {
+    const filtered = getFilteredStudents();
+    if (!filtered.length) {
+      if (typeof showToast === 'function') showToast('Chưa có dữ liệu học viên để xuất Excel!');
+      return;
+    }
+    const rangeSel = document.getElementById('wa-filter-days');
+    const rangeText = rangeSel ? rangeSel.options[rangeSel.selectedIndex].text : '7 ngày qua';
+    const clsTag = waState.classCode === 'ALL' ? 'TatCaLop' : waState.classCode;
+    const todayTag = new Date().toISOString().slice(0, 10);
+    const title = `BÁO CÁO THỐNG KÊ HỌC WEB - ${waState.classCode === 'ALL' ? 'TẤT CẢ CÁC LỚP' : 'LỚP ' + waState.classCode} (${rangeText.toUpperCase()})`;
+    const headers = ['STT', 'Lớp', 'Họ và tên học viên', 'Số ngày học', 'Số buổi', 'Tổng phút', 'Thời gian học', 'Các trang web đã học', 'Nội dung & Kết quả gần nhất', 'Lần học gần nhất', 'Đánh giá'];
+    const rows = [];
+    const colors = [];
+    filtered.forEach((st, idx) => {
+      rows.push([
+        idx + 1,
+        st.classCode,
+        st.studentName,
+        st.activeDays,
+        st.sessions,
+        st.totalMinutes,
+        st.totalTimeText,
+        st.websitesSummary,
+        (st.latestResult ? `[KQ: ${st.latestResult}] ` : '') + (st.latestContent || ''),
+        st.latestSeen,
+        st.statusLabel
+      ]);
+      colors.push(st.status === 'good' ? '#ecfdf5' : (st.status === 'low' ? '#fffbeb' : '#fef2f2'));
+    });
+    downloadHtmlAsExcel(`ThongKe_HocWeb_${clsTag}_${todayTag}.xls`, title, headers, rows, colors);
+    if (typeof showToast === 'function') showToast(`Đã xuất file Excel cho ${filtered.length} học viên!`);
+  }
+
   function renderAnalyticsDashboard() {
     if (!waState.data) return;
 
@@ -395,6 +456,23 @@
       };
     }
 
+    const expStudentBtn = document.getElementById('wa-btn-export-student-excel');
+    if (expStudentBtn) {
+      expStudentBtn.onclick = () => {
+        const title = `LỊCH SỬ HỌC WEB - ${st.studentName.toUpperCase()} (LỚP ${st.classCode}) - ${rangeLabel.toUpperCase()}`;
+        const headers = ['STT', 'Thời gian bắt đầu', 'Cập nhật cuối', 'Trang web', 'Thời lượng', 'Số phút', 'Nội dung học', 'Kết quả', 'Thiết bị'];
+        const rows = (st.logs || []).map((l, idx) => [
+          idx + 1, l.startTime, l.lastSeen || '', l.siteName, l.durationText, l.durationMin, l.content || '', l.result || '', l.device || ''
+        ]);
+        if (!rows.length) {
+          rows.push([1, '—', '—', 'Chưa vào web nào', '0 phút', 0, '—', '—', '—']);
+        }
+        const safeName = st.studentName.replace(/\s+/g, '_');
+        downloadHtmlAsExcel(`LichSu_${st.classCode}_${safeName}.xls`, title, headers, rows);
+        if (typeof showToast === 'function') showToast('Đã xuất file Excel cho ' + st.studentName + '!');
+      };
+    }
+
     modal.classList.add('active');
   }
 
@@ -502,6 +580,11 @@
     const refreshBtn = document.getElementById('wa-btn-refresh');
     if (refreshBtn) {
       refreshBtn.addEventListener('click', () => loadAnalyticsData());
+    }
+
+    const exportBtn = document.getElementById('wa-btn-export-excel');
+    if (exportBtn) {
+      exportBtn.addEventListener('click', exportFilteredTableToExcel);
     }
 
     // Đóng modal chi tiết
