@@ -16,6 +16,7 @@
     
     <link rel="stylesheet" href="styles.css?v=20261204_v3">
     <link rel="stylesheet" href="flower_garden.css?v=20261105_v20">
+    <link rel="stylesheet" href="web_analytics.css?v=20261205_v1">
 </head>
 <body>
     <div class="app-container">
@@ -38,6 +39,9 @@
             <div class="sidebar-nav">
                 <div class="class-nav-item active" id="btn-home-nav">
                     <span><i class="fa-solid fa-house"></i> Trang Chủ</span>
+                </div>
+                <div class="class-nav-item" id="btn-analytics-nav" title="Xem thống kê học viên đã học những trang web nào theo tuần/tháng">
+                    <span><i class="fa-solid fa-chart-line" style="color: #6366f1;"></i> Thống Kê Học Web</span>
                 </div>
             </div>
             
@@ -277,6 +281,9 @@
                         <button class="btn btn-secondary" id="btn-export-csv" style="background-color: #48bb78; color: white; border: none;">
                             <i class="fa-solid fa-file-csv"></i> Xuất Excel
                         </button>
+                        <button class="btn btn-secondary" id="btn-class-web-analytics" style="background-color: #6366f1; color: white; border: none;" title="Xem thống kê lịch sử tự học web của lớp này">
+                            <i class="fa-solid fa-chart-line"></i> Học Web lớp này
+                        </button>
                         <button class="btn btn-secondary" id="btn-sync-cloud" style="background-color: #0F9D58; color: white; border: none;">
                             <i class="fa-solid fa-cloud"></i> <span id="cloud-status-text">Kết nối Đám Mây</span>
                         </button>
@@ -328,6 +335,105 @@
                                 </tbody>
                             </table>
                         </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Web Analytics View (Thống Kê Học Web Theo Từng Học Viên & Lớp) -->
+            <div class="web-analytics-view hidden" id="web-analytics-view">
+                <div class="wa-header">
+                    <div>
+                        <h1><i class="fa-solid fa-chart-column" style="color: #6366f1;"></i> THỐNG KÊ LỊCH SỬ HỌC WEB</h1>
+                        <p id="wa-last-updated">Xem nhanh tuần qua từng học viên đã học những trang web nào, bao nhiêu phút và đạt kết quả ra sao.</p>
+                    </div>
+                    <div class="wa-header-actions">
+                        <button class="btn btn-primary" id="wa-btn-refresh">
+                            <i class="fa-solid fa-arrows-rotate"></i> Làm mới dữ liệu
+                        </button>
+                    </div>
+                </div>
+
+                <div class="wa-banner hidden" id="wa-status-banner"></div>
+
+                <!-- KPI Summary -->
+                <div class="wa-kpi-grid">
+                    <div class="wa-kpi-card kpi-green">
+                        <div class="wa-kpi-label"><i class="fa-solid fa-user-check"></i> Học viên đã vào học</div>
+                        <div class="wa-kpi-val" id="wa-kpi-active">0 / 0</div>
+                        <div class="wa-kpi-sub" id="wa-kpi-active-sub">0 phiên truy cập</div>
+                    </div>
+                    <div class="wa-kpi-card kpi-indigo">
+                        <div class="wa-kpi-label"><i class="fa-solid fa-clock"></i> Tổng thời gian học</div>
+                        <div class="wa-kpi-val" id="wa-kpi-time">0p</div>
+                        <div class="wa-kpi-sub" id="wa-kpi-time-sub">Thời gian tương tác thực tế</div>
+                    </div>
+                    <div class="wa-kpi-card kpi-amber">
+                        <div class="wa-kpi-label"><i class="fa-solid fa-fire"></i> Web được học nhiều nhất</div>
+                        <div class="wa-kpi-val" id="wa-kpi-topsite" style="font-size: 1.05rem;">—</div>
+                        <div class="wa-kpi-sub" id="wa-kpi-topsite-sub">—</div>
+                    </div>
+                    <div class="wa-kpi-card kpi-rose">
+                        <div class="wa-kpi-label"><i class="fa-solid fa-bell"></i> Chưa vào web</div>
+                        <div class="wa-kpi-val" id="wa-kpi-inactive">0 bạn</div>
+                        <div class="wa-kpi-sub" id="wa-kpi-inactive-sub">Trong kỳ đang chọn</div>
+                    </div>
+                </div>
+
+                <!-- Filters -->
+                <div class="wa-filter-bar">
+                    <div class="wa-filter-group">
+                        <label for="wa-filter-class">Lớp học</label>
+                        <select id="wa-filter-class">
+                            <option value="ALL">Tất cả các lớp</option>
+                        </select>
+                    </div>
+                    <div class="wa-filter-group">
+                        <label for="wa-filter-days">Khoảng thời gian</label>
+                        <select id="wa-filter-days">
+                            <option value="7" selected>7 ngày qua (Tuần qua)</option>
+                            <option value="14">14 ngày qua</option>
+                            <option value="30">30 ngày qua (Tháng này)</option>
+                            <option value="1">Hôm nay</option>
+                            <option value="0">Tất cả thời gian</option>
+                        </select>
+                    </div>
+                    <div class="wa-filter-group">
+                        <label for="wa-filter-status">Chuyên cần</label>
+                        <select id="wa-filter-status">
+                            <option value="ALL">Tất cả trạng thái</option>
+                            <option value="good">🟢 Chăm chỉ</option>
+                            <option value="low">🟡 Học ít</option>
+                            <option value="none">🔴 Chưa học</option>
+                        </select>
+                    </div>
+                    <div class="wa-filter-group wa-search-group">
+                        <label for="wa-search-student">Tìm học viên / trang web</label>
+                        <input type="text" id="wa-search-student" placeholder="Gõ tên học viên hoặc tên trang web...">
+                    </div>
+                </div>
+
+                <!-- Top Sites Chips -->
+                <div class="wa-sites-strip" id="wa-sites-strip"></div>
+
+                <!-- Student Analytics Table -->
+                <div class="wa-table-card">
+                    <div class="wa-table-wrap">
+                        <table class="wa-table">
+                            <thead>
+                                <tr>
+                                    <th>Học viên &amp; Lớp</th>
+                                    <th>Tần suất</th>
+                                    <th>Tổng thời gian</th>
+                                    <th>Các trang web đã học</th>
+                                    <th>Lần học gần nhất</th>
+                                    <th>Đánh giá</th>
+                                    <th>Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="wa-students-tbody">
+                                <tr><td colspan="7" style="text-align:center; padding: 32px; color: var(--text-secondary);">Nhấn "Làm mới dữ liệu" để tải thống kê.</td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>
@@ -548,11 +654,36 @@
         </div>
     </div>
 
+    <!-- Student Web Analytics Detail Modal -->
+    <div class="modal-overlay" id="wa-student-detail-modal">
+        <div class="modal wa-modal-dialog">
+            <div class="modal-header">
+                <h3 id="wa-modal-title"><i class="fa-solid fa-user-graduate" style="color: #6366f1;"></i> Chi tiết học viên</h3>
+                <button class="close-modal"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body" id="wa-modal-body" style="max-height: 70vh; overflow-y: auto;">
+                <!-- Populated by web_analytics.js -->
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button class="btn btn-secondary" id="wa-btn-copy-report">
+                        <i class="fa-solid fa-copy"></i> Copy báo cáo gửi học viên
+                    </button>
+                    <a class="btn btn-secondary hidden" id="wa-btn-open-student-sheet" href="#" target="_blank" rel="noopener noreferrer" style="background: #0f766e; color: white; border: none; text-decoration: none;">
+                        <i class="fa-solid fa-file-excel"></i> Mở Hồ sơ Google Sheet
+                    </a>
+                </div>
+                <button class="btn btn-primary close-modal">Đóng</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Notification Toast -->
     <div id="toast" class="toast"></div>
 
     <script src="flower_definitions.js?v=20261105_v20"></script>
     <script src="flower_garden.js?v=20261126_v44"></script>
     <script src="app.js?v=20261204_v4"></script>
+    <script src="web_analytics.js?v=20261205_v1"></script>
 </body>
 </html>
