@@ -14,7 +14,7 @@
     <!-- Canvas Confetti -->
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     
-    <link rel="stylesheet" href="styles.css?v=20261126_v2">
+    <link rel="stylesheet" href="styles.css?v=20261204_v3">
     <link rel="stylesheet" href="flower_garden.css?v=20261105_v20">
 </head>
 <body>
@@ -52,6 +52,11 @@
             </div>
             
             <div class="sidebar-footer">
+                <button class="btn-archive-footer" id="btn-open-archive-modal" title="Xem các lớp đã hết khoá được lưu trữ">
+                    <i class="fa-solid fa-box-archive"></i>
+                    <span>Lưu trữ</span>
+                    <span class="archived-count-badge" id="archived-count-badge">0</span>
+                </button>
                 <button class="btn-icon" id="theme-toggle" title="Chuyển đổi giao diện Sáng/Tối">
                     <i class="fa-solid fa-moon"></i>
                 </button>
@@ -257,7 +262,12 @@
                 <!-- Header -->
                 <header class="top-header">
                     <div>
-                        <h1 id="page-title">Tên Lớp</h1>
+                        <div class="class-title-row">
+                            <h1 id="page-title">Tên Lớp</h1>
+                            <span class="archived-class-badge hidden" id="class-archived-badge">
+                                <i class="fa-solid fa-box-archive"></i> Đã lưu trữ (Hết khoá)
+                            </span>
+                        </div>
                         <p class="subtitle" id="page-subtitle">Đang tải...</p>
                     </div>
                     <div class="header-actions">
@@ -272,6 +282,9 @@
                         </button>
                         <button class="btn btn-secondary" id="btn-edit-class">
                             <i class="fa-solid fa-pen"></i> Chỉnh sửa học viên
+                        </button>
+                        <button class="btn btn-secondary" id="btn-toggle-archive-class" title="Lưu trữ lớp đã hết khoá">
+                            <i class="fa-solid fa-box-archive"></i> <span>Lưu trữ</span>
                         </button>
                     </div>
                 </header>
@@ -514,11 +527,32 @@
         </div>
     </div>
 
+    <!-- Archived Classes Modal -->
+    <div class="modal-overlay" id="archived-classes-modal">
+        <div class="modal" style="max-width: 620px;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-box-archive" style="color: #d97706;"></i> Kho Lưu Trữ Lớp Đã Hết Khoá</h3>
+                <button class="close-modal"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body" style="max-height: 65vh; overflow-y: auto;">
+                <p class="subtitle" style="margin-bottom: 16px;">
+                    Các lớp đã kết thúc khoá học được lưu trữ an toàn tại đây (ẩn khỏi danh sách chính và mục gọi tên trả bài). Toàn bộ dữ liệu điểm danh, nhật ký và ảnh vẫn được giữ nguyên.
+                </p>
+                <div id="archived-classes-list" class="archived-classes-list">
+                    <!-- Archived classes injected via JS -->
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-primary close-modal">Đóng</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Notification Toast -->
     <div id="toast" class="toast"></div>
 
     <script src="flower_definitions.js?v=20261105_v20"></script>
     <script src="flower_garden.js?v=20261126_v44"></script>
-    <script src="app.js?v=20261126_v2"></script>
+    <script src="app.js?v=20261204_v4"></script>
 </body>
 </html>

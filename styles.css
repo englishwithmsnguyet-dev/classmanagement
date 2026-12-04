@@ -146,15 +146,36 @@ h1, h2, h3, h4, h5, h6, th, .logo {
     color: var(--primary);
 }
 
-.class-nav-item .delete-class {
-    opacity: 0;
-    color: var(--danger);
-    padding: 4px;
-    border-radius: 4px;
+.class-nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
 }
 
+.class-nav-item .archive-class,
+.class-nav-item .delete-class {
+    opacity: 0;
+    padding: 4px 5px;
+    border-radius: 4px;
+    font-size: 0.85rem;
+    transition: opacity 0.2s ease, background-color 0.2s ease;
+}
+
+.class-nav-item .archive-class {
+    color: #d97706;
+}
+
+.class-nav-item .delete-class {
+    color: var(--danger);
+}
+
+.class-nav-item:hover .archive-class,
 .class-nav-item:hover .delete-class {
     opacity: 1;
+}
+
+.class-nav-item .archive-class:hover {
+    background-color: #fef3c7;
 }
 
 .class-nav-item .delete-class:hover {
@@ -162,10 +183,174 @@ h1, h2, h3, h4, h5, h6, th, .logo {
 }
 
 .sidebar-footer {
-    padding: 16px;
+    padding: 14px 16px;
     border-top: 1px solid var(--border-color);
     display: flex;
-    justify-content: flex-end;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.btn-archive-footer {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-surface-hover);
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-archive-footer:hover {
+    color: #b45309;
+    border-color: #fcd34d;
+    background-color: #fffbeb;
+}
+
+.archived-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background-color: #fef3c7;
+    color: #b45309;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+[data-theme="dark"] .btn-archive-footer:hover {
+    color: #fcd34d;
+    border-color: #b45309;
+    background-color: rgba(217, 119, 6, 0.18);
+}
+
+[data-theme="dark"] .archived-count-badge {
+    background-color: rgba(217, 119, 6, 0.25);
+    color: #fcd34d;
+}
+
+.class-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.archived-class-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background-color: #fef3c7;
+    color: #b45309;
+    border: 1px solid #fcd34d;
+    font-size: 0.76rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+[data-theme="dark"] .archived-class-badge {
+    background-color: rgba(217, 119, 6, 0.22);
+    color: #fcd34d;
+    border-color: rgba(252, 211, 77, 0.4);
+}
+
+.archived-classes-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.archived-class-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-surface-hover);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    flex-wrap: wrap;
+}
+
+.archived-class-card:hover {
+    border-color: #fcd34d;
+    box-shadow: var(--shadow-sm);
+}
+
+.archived-class-info {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+    min-width: 220px;
+}
+
+.archived-class-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1rem;
+    color: var(--text-primary);
+}
+
+.archived-pill {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background-color: #fef3c7;
+    color: #b45309;
+    text-transform: uppercase;
+}
+
+[data-theme="dark"] .archived-pill {
+    background-color: rgba(217, 119, 6, 0.25);
+    color: #fcd34d;
+}
+
+.archived-class-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.archived-class-meta i {
+    margin-right: 4px;
+    opacity: 0.85;
+}
+
+.archived-class-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.archived-empty {
+    text-align: center;
+    padding: 32px 16px;
+    color: var(--text-secondary);
+}
+
+.archived-empty i {
+    font-size: 2.2rem;
+    margin-bottom: 10px;
+    opacity: 0.5;
 }
 
 /* Main Content */

@@ -14,9 +14,12 @@ function generateId() {
     return Math.random().toString(36).substr(2, 9);
 }
 
+// Classes that have finished their course and should be archived by default
+const DEFAULT_ARCHIVED_CLASSES = ['CB206', 'CB210', 'CB211', 'CB213', 'ONB103'];
+
 // Initial Data Seed
 const SEED_CLASSES = [
-    { name: "CB206", startDate: "2026-04-02", daysOfWeek: [2, 4, 6], duration: 4.5 },
+    { name: "CB206", startDate: "2026-04-02", daysOfWeek: [2, 4, 6], duration: 4.5, archived: true },
     { 
         name: "CB210", 
         startDate: "2026-05-22", 
@@ -26,13 +29,14 @@ const SEED_CLASSES = [
         scheduleChanges: [
             { effectiveDate: "2026-10-05", daysOfWeek: [2, 4, 6], timeSlot: "16g45 - 18g15" }
         ],
-        totalLessons: 85
+        totalLessons: 85,
+        archived: true
     },
-    { name: "CB211", startDate: "2026-06-17", daysOfWeek: [1, 3, 5], duration: 4.5 },
-    { name: "CB213", startDate: "2026-06-27", daysOfWeek: [2, 4, 6], duration: 4.5 },
+    { name: "CB211", startDate: "2026-06-17", daysOfWeek: [1, 3, 5], duration: 4.5, archived: true },
+    { name: "CB213", startDate: "2026-06-27", daysOfWeek: [2, 4, 6], duration: 4.5, archived: true },
     { name: "CB219", startDate: "2026-10-02", daysOfWeek: [1, 3, 5], duration: 4.5, timeSlot: "20h15 - 21h45" },
     { name: "CB220", startDate: "2026-10-26", daysOfWeek: [1, 3, 5], duration: 4.5, timeSlot: "18h30 - 20h" },
-    { name: "ONB103", startDate: "2026-06-17", daysOfWeek: [1, 3, 5], duration: 4.5 },
+    { name: "ONB103", startDate: "2026-06-17", daysOfWeek: [1, 3, 5], duration: 4.5, archived: true },
     { name: "B212", startDate: "2026-07-07", daysOfWeek: [2, 4, 6], duration: 6 }
 ];
 
@@ -238,6 +242,11 @@ function loadState() {
         stateChanged = true;
     }
 
+    // Migration: Archive finished courses (CB206, CB211, CB213, ONB103)
+    if (ensureClassArchiveMigrations(appState)) {
+        stateChanged = true;
+    }
+
     if (stateChanged) {
         saveState();
     }
@@ -282,6 +291,9 @@ function ensureAllSeedClassesExist(state) {
             state.classes.push({
                 id: generateId(),
                 name: seed.name,
+                archived: !!seed.archived,
+                archivedAt: seed.archived ? '2026-12-04' : null,
+                archiveMigration_20261204: !!seed.archived,
                 schedule: {
                     startDate: seed.startDate,
                     durationMonths: seed.duration,
@@ -312,6 +324,30 @@ function ensureStudentNameFixes(state) {
         });
     }
     return changed;
+}
+
+function ensureClassArchiveMigrations(state) {
+    if (!state || !state.classes) return false;
+    let changed = false;
+    state.classes.forEach(cls => {
+        if (cls && cls.name && DEFAULT_ARCHIVED_CLASSES.includes(cls.name.trim().toUpperCase())) {
+            if (!cls.archiveMigration_20261204) {
+                cls.archived = true;
+                cls.archivedAt = cls.archivedAt || '2026-12-04';
+                cls.archiveMigration_20261204 = true;
+                changed = true;
+            }
+        }
+    });
+    return changed;
+}
+
+function sortClassesList(classes) {
+    return [...classes].sort((a, b) => {
+        if (a.name.toUpperCase() === 'B212') return 1;
+        if (b.name.toUpperCase() === 'B212') return -1;
+        return a.name.localeCompare(b.name, 'vi', { numeric: true });
+    });
 }
 
 function saveState() {
@@ -381,10 +417,14 @@ const classView = document.getElementById('class-view');
 
 const pageTitle = document.getElementById('page-title');
 const pageSubtitle = document.getElementById('page-subtitle');
+const classArchivedBadge = document.getElementById('class-archived-badge');
 const btnEditClass = document.getElementById('btn-edit-class');
+const btnToggleArchiveClass = document.getElementById('btn-toggle-archive-class');
 const btnExportCSV = document.getElementById('btn-export-csv');
 const btnSyncCloud = document.getElementById('btn-sync-cloud');
 const btnSaveData = document.getElementById('btn-save-data');
+const btnOpenArchiveModal = document.getElementById('btn-open-archive-modal');
+const archivedCountBadge = document.getElementById('archived-count-badge');
 
 const btnHomeNav = document.getElementById('btn-home-nav');
 const homeView = document.getElementById('home-view');
@@ -417,6 +457,7 @@ const addClassModal = document.getElementById('add-class-modal');
 const manageStudentsModal = document.getElementById('manage-students-modal');
 const announcementModal = document.getElementById('announcement-modal');
 const lessonDetailsModal = document.getElementById('lesson-details-modal');
+const archivedClassesModal = document.getElementById('archived-classes-modal');
 const btnCloseModals = document.querySelectorAll('.close-modal');
 
 // Init
@@ -590,8 +631,9 @@ function init() {
         if (lastExportMonth && lastExportMonth !== currentMonth) {
             setTimeout(() => {
                 if (confirm(`Đã sang tháng mới (${currentMonth}), cô có muốn xuất file Excel điểm danh của tháng cũ không?`)) {
-                    // Temporarily select the first class to export if no class selected
-                    if (!appState.selectedClassId) appState.selectedClassId = appState.classes[0].id;
+                    // Temporarily select the first active class to export if no class selected
+                    const firstActive = appState.classes.find(c => !c.archived) || appState.classes[0];
+                    if (!appState.selectedClassId && firstActive) appState.selectedClassId = firstActive.id;
                     exportToCSV();
                 }
                 localStorage.setItem('lastExportMonth', currentMonth);
@@ -627,24 +669,37 @@ function showToast(message) {
     setTimeout(() => toast.classList.remove('show'), 3000);
 }
 
-// Sidebar Rendering
+// Sidebar Rendering (Only active classes; archived classes live in Kho Lưu Trữ)
 function renderSidebar() {
     sidebarClassesList.innerHTML = '';
-    const sortedClasses = [...appState.classes].sort((a, b) => {
-        if (a.name.toUpperCase() === 'B212') return 1;
-        if (b.name.toUpperCase() === 'B212') return -1;
-        return a.name.localeCompare(b.name, 'vi', { numeric: true });
-    });
-    
-    sortedClasses.forEach(c => {
+    const activeClasses = sortClassesList(appState.classes.filter(c => !c.archived));
+    const archivedCount = appState.classes.filter(c => c.archived).length;
+
+    if (archivedCountBadge) {
+        archivedCountBadge.textContent = archivedCount;
+    }
+
+    activeClasses.forEach(c => {
         const item = document.createElement('div');
         item.className = `class-nav-item ${appState.selectedClassId === c.id ? 'active' : ''}`;
         
         const titleSpan = document.createElement('span');
         titleSpan.textContent = c.name;
+
+        const actionsWrap = document.createElement('div');
+        actionsWrap.className = 'class-nav-actions';
+
+        const archiveBtn = document.createElement('i');
+        archiveBtn.className = 'fa-solid fa-box-archive archive-class';
+        archiveBtn.title = `Lưu trữ lớp ${c.name} (Hết khoá)`;
+        archiveBtn.onclick = (e) => {
+            e.stopPropagation();
+            toggleArchiveClass(c.id, true);
+        };
         
         const delBtn = document.createElement('i');
         delBtn.className = 'fa-solid fa-trash delete-class';
+        delBtn.title = `Xóa vĩnh viễn lớp ${c.name}`;
         delBtn.onclick = (e) => {
             e.stopPropagation();
             if (confirm(`Bạn có chắc muốn xóa lớp ${c.name}? Mọi dữ liệu sẽ bị mất.`)) {
@@ -657,6 +712,9 @@ function renderSidebar() {
                 renderSidebar();
             }
         };
+
+        actionsWrap.appendChild(archiveBtn);
+        actionsWrap.appendChild(delBtn);
         
         item.onclick = () => {
             appState.selectedClassId = c.id;
@@ -667,8 +725,132 @@ function renderSidebar() {
         };
         
         item.appendChild(titleSpan);
-        item.appendChild(delBtn);
+        item.appendChild(actionsWrap);
         sidebarClassesList.appendChild(item);
+    });
+}
+
+function toggleArchiveClass(classId, archiveState) {
+    const cls = appState.classes.find(c => c.id === classId);
+    if (!cls) return;
+
+    if (archiveState) {
+        if (!confirm(`Chuyển lớp ${cls.name} vào Kho lưu trữ (đã hết khoá)?\n\nLớp sẽ ẩn khỏi danh sách chính nhưng toàn bộ dữ liệu điểm danh và ảnh vẫn được giữ nguyên an toàn.`)) {
+            return;
+        }
+        cls.archived = true;
+        cls.archivedAt = new Date().toISOString().split('T')[0];
+        cls.archiveMigration_20261204 = true;
+        saveState();
+        if (appState.selectedClassId === cls.id) {
+            appState.selectedClassId = null;
+            btnHomeNav.classList.add('active');
+            showHomeView();
+        }
+        renderSidebar();
+        renderArchivedClassesModal();
+        showToast(`📦 Đã lưu trữ lớp ${cls.name} (hết khoá)!`);
+    } else {
+        if (!confirm(`Khôi phục lớp ${cls.name} trở lại danh sách lớp đang dạy?`)) {
+            return;
+        }
+        cls.archived = false;
+        cls.archiveMigration_20261204 = true;
+        saveState();
+        renderSidebar();
+        renderArchivedClassesModal();
+        if (appState.selectedClassId === cls.id) {
+            showClassView();
+        } else if (!homeView.classList.contains('hidden')) {
+            showHomeView();
+        }
+        showToast(`✅ Đã khôi phục lớp ${cls.name} về danh sách chính!`);
+    }
+}
+
+function renderArchivedClassesModal() {
+    const listEl = document.getElementById('archived-classes-list');
+    if (!listEl) return;
+
+    const archivedClasses = sortClassesList(appState.classes.filter(c => c.archived));
+    if (archivedClasses.length === 0) {
+        listEl.innerHTML = `
+            <div class="archived-empty">
+                <i class="fa-solid fa-box-open"></i>
+                <p>Chưa có lớp nào được lưu trữ.</p>
+            </div>
+        `;
+        return;
+    }
+
+    listEl.innerHTML = '';
+    archivedClasses.forEach(c => {
+        const card = document.createElement('div');
+        card.className = 'archived-class-card';
+
+        const recordedLessons = c.attendance ? Object.keys(c.attendance).length : 0;
+        const scheduleText = c.schedule ? getClassScheduleInfo(c.schedule) : '';
+        const startDateText = c.schedule && c.schedule.startDate ? formatDate(c.schedule.startDate) : '';
+
+        card.innerHTML = `
+            <div class="archived-class-info">
+                <div class="archived-class-title-row">
+                    <strong>Lớp ${c.name}</strong>
+                    <span class="archived-pill">Đã hết khoá</span>
+                </div>
+                <div class="archived-class-meta">
+                    <span><i class="fa-solid fa-users"></i> ${c.students ? c.students.length : 0} học viên</span>
+                    <span><i class="fa-regular fa-calendar"></i> KG: ${startDateText}</span>
+                    <span><i class="fa-regular fa-clock"></i> ${scheduleText}</span>
+                    ${recordedLessons > 0 ? `<span><i class="fa-solid fa-check-double"></i> ${recordedLessons} buổi đã ghi</span>` : ''}
+                </div>
+            </div>
+            <div class="archived-class-actions">
+                <button class="btn btn-secondary btn-small" data-action="view" title="Mở xem lại sổ điểm danh & ảnh">
+                    <i class="fa-solid fa-folder-open"></i> Xem sổ
+                </button>
+                <button class="btn btn-secondary btn-small" data-action="export" title="Xuất file Excel điểm danh lớp này">
+                    <i class="fa-solid fa-file-csv"></i> Excel
+                </button>
+                <button class="btn btn-primary btn-small" data-action="restore" title="Đưa lớp quay lại danh sách đang dạy">
+                    <i class="fa-solid fa-rotate-left"></i> Khôi phục
+                </button>
+            </div>
+        `;
+
+        card.querySelector('[data-action="view"]').onclick = () => {
+            appState.selectedClassId = c.id;
+            appState.currentWeekIndex = getCurrentWeekIndexForClass(c);
+            btnHomeNav.classList.remove('active');
+            if (archivedClassesModal) archivedClassesModal.classList.remove('active');
+            renderSidebar();
+            showClassView();
+        };
+
+        card.querySelector('[data-action="export"]').onclick = () => {
+            exportToCSV(c.id);
+        };
+
+        card.querySelector('[data-action="restore"]').onclick = () => {
+            toggleArchiveClass(c.id, false);
+        };
+
+        listEl.appendChild(card);
+    });
+}
+
+if (btnOpenArchiveModal) {
+    btnOpenArchiveModal.addEventListener('click', () => {
+        renderArchivedClassesModal();
+        if (archivedClassesModal) archivedClassesModal.classList.add('active');
+    });
+}
+
+if (btnToggleArchiveClass) {
+    btnToggleArchiveClass.addEventListener('click', () => {
+        const cls = appState.classes.find(c => c.id === appState.selectedClassId);
+        if (!cls) return;
+        toggleArchiveClass(cls.id, !cls.archived);
     });
 }
 
@@ -684,13 +866,9 @@ function showHomeView() {
     classView.classList.add('hidden');
     homeView.classList.remove('hidden');
     
-    // Populate Random Picker class select
+    // Populate Random Picker class select (only active classes)
     randomClassSelect.innerHTML = '<option value="">-- Chọn lớp --</option>';
-    const sortedClasses = [...appState.classes].sort((a, b) => {
-        if (a.name.toUpperCase() === 'B212') return 1;
-        if (b.name.toUpperCase() === 'B212') return -1;
-        return a.name.localeCompare(b.name, 'vi', { numeric: true });
-    });
+    const sortedClasses = sortClassesList(appState.classes.filter(c => !c.archived));
     
     sortedClasses.forEach(c => {
         const option = document.createElement('option');
@@ -715,8 +893,28 @@ function showClassView() {
     classView.classList.remove('hidden');
     
     const classObj = appState.classes.find(c => c.id === appState.selectedClassId);
+    if (!classObj) {
+        emptyStateView.classList.remove('hidden');
+        classView.classList.add('hidden');
+        return;
+    }
     pageTitle.textContent = `Lớp ${classObj.name}`;
     pageSubtitle.textContent = `Sĩ số: ${classObj.students.length} học viên | Ngày khai giảng: ${formatDate(classObj.schedule.startDate)} | Lịch học: ${getClassScheduleInfo(classObj.schedule)}`;
+
+    if (classArchivedBadge) {
+        if (classObj.archived) classArchivedBadge.classList.remove('hidden');
+        else classArchivedBadge.classList.add('hidden');
+    }
+
+    if (btnToggleArchiveClass) {
+        if (classObj.archived) {
+            btnToggleArchiveClass.innerHTML = '<i class="fa-solid fa-rotate-left"></i> <span>Khôi phục lớp</span>';
+            btnToggleArchiveClass.title = 'Khôi phục lớp này về danh sách đang dạy';
+        } else {
+            btnToggleArchiveClass.innerHTML = '<i class="fa-solid fa-box-archive"></i> <span>Lưu trữ</span>';
+            btnToggleArchiveClass.title = 'Lưu trữ lớp đã hết khoá';
+        }
+    }
     
     renderMatrix();
 }
@@ -993,9 +1191,18 @@ btnCloseModals.forEach(btn => {
         manageStudentsModal.classList.remove('active');
         announcementModal.classList.remove('active');
         lessonDetailsModal.classList.remove('active');
+        if (archivedClassesModal) archivedClassesModal.classList.remove('active');
         if (imageViewerModal) imageViewerModal.classList.remove('active');
     });
 });
+
+if (archivedClassesModal) {
+    archivedClassesModal.addEventListener('click', (e) => {
+        if (e.target === archivedClassesModal) {
+            archivedClassesModal.classList.remove('active');
+        }
+    });
+}
 
 if (imageViewerModal) {
     imageViewerModal.addEventListener('click', (e) => {
@@ -1061,8 +1268,9 @@ btnExportCSV.addEventListener('click', () => {
     localStorage.setItem('lastExportMonth', currentMonth);
 });
 
-function exportToCSV() {
-    const classObj = appState.classes.find(c => c.id === appState.selectedClassId);
+function exportToCSV(targetClassId = null) {
+    const classId = targetClassId || appState.selectedClassId;
+    const classObj = appState.classes.find(c => c.id === classId);
     if (!classObj) return;
 
     const allDates = getCourseDates(classObj.schedule);
@@ -1172,8 +1380,9 @@ async function fetchFromCloud() {
                 const addedSeeds = ensureAllSeedClassesExist(appState);
                 const migrated = ensureClassScheduleMigrations(appState);
                 const studentFix = ensureStudentNameFixes(appState);
+                const archiveMigrated = ensureClassArchiveMigrations(appState);
                 localStorage.setItem('attendance_app_v2', JSON.stringify(appState));
-                if (addedSeeds || migrated || studentFix) {
+                if (addedSeeds || migrated || studentFix || archiveMigrated) {
                     saveState();
 
                     // Award effort water to flower garden (throttled once every 4 seconds)
