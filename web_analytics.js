@@ -247,6 +247,138 @@
     if (typeof showToast === 'function') showToast(`Đã xuất file Excel cho ${filtered.length} học viên!`);
   }
 
+  function escXml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  function downloadMultiSheetExcelXml(filename, sheets) {
+    const stylesXml = `
+      <Styles>
+        <Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Font ss:FontName="Arial" ss:Size="10" ss:Color="#0F172A"/></Style>
+        <Style ss:ID="Title"><Alignment ss:Horizontal="Left" ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="13" ss:Bold="1" ss:Color="#1E3A8A"/><Interior ss:Color="#E0E7FF" ss:Pattern="Solid"/></Style>
+        <Style ss:ID="Header"><Alignment ss:Horizontal="Left" ss:Vertical="Center" ss:WrapText="1"/><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#1E3A8A" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders></Style>
+        <Style ss:ID="RowGood"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Interior ss:Color="#ECFDF5" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders></Style>
+        <Style ss:ID="RowLow"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Interior ss:Color="#FFFBEB" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders></Style>
+        <Style ss:ID="RowNone"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Interior ss:Color="#FEF2F2" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders></Style>
+        <Style ss:ID="RowPlain"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Interior ss:Color="#FFFFFF" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders></Style>
+      </Styles>`;
+
+    const wsXml = sheets.map(sh => {
+      const safeSheetName = String(sh.name || 'Sheet').replace(/[\\/?*[\]:]/g, '_').slice(0, 31);
+      const colsXml = (sh.widths || []).map(w => `<Column ss:AutoFitWidth="0" ss:Width="${w}"/>`).join('');
+      const titleRow = `<Row ss:Height="28"><Cell ss:MergeAcross="${Math.max(0, sh.headers.length - 1)}" ss:StyleID="Title"><Data ss:Type="String">${escXml(sh.title)}</Data></Cell></Row>`;
+      const headerRow = `<Row ss:Height="24">` + sh.headers.map(h =>
+        `<Cell ss:StyleID="Header"><Data ss:Type="String">${escXml(h)}</Data></Cell>`
+      ).join('') + `</Row>`;
+      const dataRows = sh.rows.map((r, idx) => {
+        const stId = (sh.rowStyles && sh.rowStyles[idx]) || 'RowPlain';
+        return `<Row>` + r.map(val => {
+          const isNum = typeof val === 'number' && !isNaN(val);
+          return `<Cell ss:StyleID="${stId}"><Data ss:Type="${isNum ? 'Number' : 'String'}">${escXml(val)}</Data></Cell>`;
+        }).join('') + `</Row>`;
+      }).join('');
+
+      return `<Worksheet ss:Name="${escXml(safeSheetName)}"><Table>${colsXml}${titleRow}${headerRow}${dataRows}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>2</SplitHorizontal><TopRowBottomPane>2</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions></Worksheet>`;
+    }).join('');
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">${stylesXml}${wsXml}</Workbook>`;
+    const blob = new Blob(['\ufeff' + xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 300);
+  }
+
+  function exportAllClassesMultiSheetExcel() {
+    if (!waState.data || !waState.data.students || !waState.data.students.length) {
+      if (typeof showToast === 'function') showToast('Chưa có dữ liệu học viên để xuất Excel!');
+      return;
+    }
+    const rangeSel = document.getElementById('wa-filter-days');
+    const rangeText = rangeSel ? rangeSel.options[rangeSel.selectedIndex].text : '7 ngày qua';
+    const todayTag = new Date().toISOString().slice(0, 10);
+    const classes = (waState.data.classes || []).slice().sort();
+
+    const overviewRows = [];
+    const overviewStyles = [];
+    const classSheets = [];
+
+    classes.forEach(clsCode => {
+      const clsStudents = waState.data.students
+        .filter(st => st.classCode === clsCode)
+        .sort((a, b) => (b.totalMinutes - a.totalMinutes) || a.studentName.localeCompare(b.studentName, 'vi'));
+      if (!clsStudents.length) return;
+
+      const activeCnt = clsStudents.filter(s => s.sessions > 0).length;
+      const inactiveList = clsStudents.filter(s => s.sessions === 0).map(s => s.studentName);
+      const totalSessions = clsStudents.reduce((acc, s) => acc + (Number(s.sessions) || 0), 0);
+      const totalMins = Math.round(clsStudents.reduce((acc, s) => acc + (Number(s.totalMinutes) || 0), 0) * 10) / 10;
+      const pct = Math.round((activeCnt / clsStudents.length) * 100);
+
+      overviewRows.push([
+        clsCode,
+        clsStudents.length,
+        activeCnt,
+        inactiveList.length,
+        `${pct}%`,
+        totalSessions,
+        formatMinutesVi(totalMins),
+        inactiveList.length ? inactiveList.join(', ') : '100% đã học'
+      ]);
+      overviewStyles.push(pct >= 70 ? 'RowGood' : (pct >= 40 ? 'RowLow' : 'RowNone'));
+
+      const rows = [];
+      const styles = [];
+      clsStudents.forEach((st, idx) => {
+        rows.push([
+          idx + 1,
+          st.studentName,
+          `${st.activeDays} ngày`,
+          Number(st.sessions) || 0,
+          Number(st.totalMinutes) || 0,
+          st.totalTimeText,
+          st.websitesSummary,
+          (st.latestResult ? `[KQ: ${st.latestResult}] ` : '') + (st.latestContent || ''),
+          st.latestSeen,
+          st.statusLabel
+        ]);
+        styles.push(st.status === 'good' ? 'RowGood' : (st.status === 'low' ? 'RowLow' : 'RowNone'));
+      });
+
+      classSheets.push({
+        name: `LOP ${clsCode}`,
+        title: `BÁO CÁO HỌC WEB LỚP ${clsCode} — ${rangeText.toUpperCase()} (${activeCnt}/${clsStudents.length} bạn đã học)`,
+        headers: ['STT', 'Họ và tên học viên', 'Số ngày học', 'Số buổi', 'Tổng phút', 'Thời gian học', 'Các trang web đã học', 'Nội dung & Kết quả gần nhất', 'Lần học gần nhất', 'Đánh giá'],
+        widths: [40, 175, 80, 65, 70, 95, 250, 260, 125, 130],
+        rows,
+        rowStyles: styles
+      });
+    });
+
+    const allSheets = [{
+      name: 'TongQuan',
+      title: `TỔNG QUAN TÌNH HÌNH HỌC WEB TẤT CẢ CÁC LỚP (${rangeText.toUpperCase()} — Xuất ngày ${todayTag})`,
+      headers: ['Mã lớp', 'Sĩ số', 'Đã học web', 'Chưa học (0 phút)', 'Tỷ lệ học', 'Tổng lượt học', 'Tổng thời gian', 'Danh sách học viên chưa vào web'],
+      widths: [75, 55, 75, 100, 75, 85, 100, 360],
+      rows: overviewRows,
+      rowStyles: overviewStyles
+    }].concat(classSheets);
+
+    downloadMultiSheetExcelXml(`BaoCaoTuan_TatCaLop_${todayTag}.xls`, allSheets);
+    if (typeof showToast === 'function') showToast(`Đã xuất 1 file Excel gồm ${classSheets.length} sheet riêng cho từng lớp + 1 sheet Tổng Quan!`);
+  }
+
   function renderAnalyticsDashboard() {
     if (!waState.data) return;
 
@@ -585,6 +717,11 @@
     const exportBtn = document.getElementById('wa-btn-export-excel');
     if (exportBtn) {
       exportBtn.addEventListener('click', exportFilteredTableToExcel);
+    }
+
+    const exportAllClassesBtn = document.getElementById('wa-btn-export-all-classes');
+    if (exportAllClassesBtn) {
+      exportAllClassesBtn.addEventListener('click', exportAllClassesMultiSheetExcel);
     }
 
     // Đóng modal chi tiết
