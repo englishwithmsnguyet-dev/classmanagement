@@ -37,7 +37,7 @@ const SEED_CLASSES = [
     { name: "CB219", startDate: "2026-10-02", daysOfWeek: [1, 3, 5], duration: 4.5, timeSlot: "20h15 - 21h45" },
     { name: "CB220", startDate: "2026-10-26", daysOfWeek: [1, 3, 5], duration: 4.5, timeSlot: "18h30 - 20h" },
     { name: "ONB103", startDate: "2026-06-17", daysOfWeek: [1, 3, 5], duration: 4.5, archived: true },
-    { name: "B212", startDate: "2026-07-07", daysOfWeek: [2, 4, 6], duration: 6 }
+    { name: "B212", startDate: "2026-07-07", endDate: "2026-12-24", daysOfWeek: [2, 4, 6], duration: 6, timeSlot: "20h15 - 21h45", totalLessons: 74 }
 ];
 
 const SEED_STUDENTS = {
@@ -217,6 +217,7 @@ function loadState() {
 
     // Migration: Fix totalLessons calculation to account for 4.4 weeks/month + holidays
     appState.classes.forEach(c => {
+        if (c.schedule && c.schedule.endDate) return;
         const expectedLessons = Math.floor(c.schedule.durationMonths * 4.4 * c.schedule.daysOfWeek.length) + 6;
         if (c.schedule.totalLessons < expectedLessons) {
             c.schedule.totalLessons = expectedLessons;
@@ -274,6 +275,26 @@ function ensureClassScheduleMigrations(state) {
             changed = true;
         }
     }
+
+    // Migration: B212 runs through 24/12/2026 (74 lessons, T3-T5-T7 20h15 - 21h45) and stays active until then
+    const b212 = state.classes.find(c => c.name === 'B212');
+    if (b212 && !b212.b212EndDateMigration_20261210) {
+        b212.schedule.startDate = '2026-07-07';
+        b212.schedule.endDate = '2026-12-24';
+        b212.schedule.daysOfWeek = [2, 4, 6];
+        b212.schedule.durationMonths = 6;
+        b212.schedule.totalLessons = 74;
+        if (!b212.schedule.timeSlot) {
+            b212.schedule.timeSlot = '20h15 - 21h45';
+        }
+        const todayIso = new Date().toISOString().split('T')[0];
+        if (todayIso <= '2026-12-24' && b212.archived) {
+            b212.archived = false;
+        }
+        b212.b212EndDateMigration_20261210 = true;
+        changed = true;
+    }
+
     return changed;
 }
 
@@ -296,6 +317,7 @@ function ensureAllSeedClassesExist(state) {
                 archiveMigration_20261204: !!seed.archived,
                 schedule: {
                     startDate: seed.startDate,
+                    endDate: seed.endDate || null,
                     durationMonths: seed.duration,
                     daysOfWeek: seed.daysOfWeek,
                     timeSlot: seed.timeSlot || '',
@@ -381,13 +403,19 @@ function getCourseDates(schedule) {
     let d = new Date(schedule.startDate);
     d.setHours(0,0,0,0);
     
+    const hasEndDate = !!(schedule.endDate && /^\d{4}-\d{2}-\d{2}$/.test(schedule.endDate));
+    
     // Safety break
     let limit = 0;
-    while (dates.length < schedule.totalLessons && limit < 1500) {
+    while ((hasEndDate ? true : dates.length < schedule.totalLessons) && limit < 1500) {
         const yyyy = d.getFullYear();
         const mm = String(d.getMonth() + 1).padStart(2, '0');
         const dd = String(d.getDate()).padStart(2, '0');
         const dateStr = `${yyyy}-${mm}-${dd}`;
+
+        if (hasEndDate && dateStr > schedule.endDate) {
+            break;
+        }
 
         let currentDaysOfWeek = schedule.daysOfWeek;
         if (schedule.scheduleChanges && schedule.scheduleChanges.length > 0) {
@@ -484,7 +512,10 @@ function init() {
             if (seedInfo.timeSlot) {
                 cls.schedule.timeSlot = seedInfo.timeSlot;
             }
-            if (seedInfo.totalLessons && (!cls.schedule.totalLessons || cls.schedule.totalLessons < seedInfo.totalLessons)) {
+            if (seedInfo.endDate) {
+                cls.schedule.endDate = seedInfo.endDate;
+            }
+            if (seedInfo.totalLessons && (!cls.schedule.totalLessons || cls.schedule.totalLessons < seedInfo.totalLessons || seedInfo.endDate)) {
                 cls.schedule.totalLessons = seedInfo.totalLessons;
             }
             
@@ -899,7 +930,8 @@ function showClassView() {
         return;
     }
     pageTitle.textContent = `Lớp ${classObj.name}`;
-    pageSubtitle.textContent = `Sĩ số: ${classObj.students.length} học viên | Ngày khai giảng: ${formatDate(classObj.schedule.startDate)} | Lịch học: ${getClassScheduleInfo(classObj.schedule)}`;
+    const endDatePart = classObj.schedule.endDate ? ` | Hết khoá: ${formatDate(classObj.schedule.endDate)}` : '';
+    pageSubtitle.textContent = `Sĩ số: ${classObj.students.length} học viên | Ngày khai giảng: ${formatDate(classObj.schedule.startDate)}${endDatePart} | Lịch học: ${getClassScheduleInfo(classObj.schedule)}`;
 
     if (classArchivedBadge) {
         if (classObj.archived) classArchivedBadge.classList.remove('hidden');
