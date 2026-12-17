@@ -676,6 +676,8 @@ function init() {
     
     // Auto fetch from cloud on load
     fetchFromCloud();
+    // Đồng bộ 2 chiều tự động với E-Learning Profile (qua Google Sheet chung)
+    setTimeout(() => { syncWithElearningCloud(); }, 400);
 }
 
 // Theme
@@ -1179,7 +1181,9 @@ function renderMatrix() {
                         list.push(student.id);
                         cb.classList.add('checked');
                     }
+                    curRecord.updatedAt = Date.now();
                     saveState();
+                    schedulePushSessionToElearning(classObj, dateStr, false);
 
                     // Award effort water to flower garden (throttled once every 4 seconds)
                     if (typeof window !== 'undefined' && window.FlowerGarden) {
@@ -1437,6 +1441,7 @@ async function fetchFromCloud() {
             }
         }
         updateCloudStatus('Đã đồng bộ', 'fa-check');
+        syncWithElearningCloud();
     } catch(e) {
         console.error(e);
         updateCloudStatus('Lỗi kết nối', 'fa-triangle-exclamation');
@@ -1763,10 +1768,15 @@ async function saveLessonDetailsData(dateStr, globalLessonNum) {
     
     // Save photos to IndexedDB (unlimited capacity) and record photoCount
     record.photoCount = currentEditingPhotos.length;
+    record.updatedAt = Date.now();
     if (record.images) delete record.images; // Free up localStorage!
     await savePhotosToStorage(classObj.id, dateStr, currentEditingPhotos);
+    // Phản chiếu ảnh sang khóa của E-Learning Profile (chung IndexedDB trên cùng tên miền)
+    const elCode = elNormalizeClassCode(classObj.name);
+    if (elCode) await savePhotosToStorage(`lp_${elCode}`, dateStr, currentEditingPhotos);
     
     saveState();
+    schedulePushSessionToElearning(classObj, dateStr, true);
     renderMatrix();
     if (typeof window !== 'undefined' && window.FlowerGarden) {
         window.FlowerGarden.addWaterDrops(10, 'Ghi nhận điểm danh & lưu nhật ký lớp học');
@@ -2496,6 +2506,327 @@ function initDailyInfoCard() {
                 }
             }
         });
+    }
+}
+
+// ==========================================
+// ĐỒNG BỘ 2 CHIỀU TỰ ĐỘNG VỚI E-LEARNING PROFILE (GOOGLE SHEET CHUNG)
+// ==========================================
+const ELEARNING_SYNC_API = 'https://script.google.com/macros/s/AKfycbyV8efK2p2EuHl24OVW3njDJfAl12OOsArvvxgXVX0du1aM1_EbmtkUrkac9d9uZLmL/exec';
+const ELEARNING_SYNC_KEY = 'PTMN_VSTEP_2026';
+const ELEARNING_LESSON_SITE_ID = '__LESSON_LOG__';
+const elearningLessonIdMap = {}; // "CB220|2026-12-16" -> { id, updatedAt }
+const elearningPushTimers = {};
+let elearningSyncInFlight = false;
+
+function elNormalizeClassCode(name) {
+    return String(name || '').replace(/^(LỚP|LOP|CLASS)\s*/i, '').replace(/\s+/g, '').toUpperCase().trim();
+}
+
+function elSlugName(str) {
+    return String(str || '')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd')
+        .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function elInferLevel(clsCode) {
+    const c = String(clsCode || '').toUpperCase();
+    if (/^(TOEIC|TC|TO)/.test(c)) return 'TOEIC';
+    if (/^B2/.test(c)) return 'B2';
+    return 'B1';
+}
+
+function elDetectSkill(text) {
+    const t = elSlugName(text).toUpperCase();
+    if (t.includes('SPEAKING') || t.includes('NOI')) return 'SPEAKING';
+    if (t.includes('LISTENING') || t.includes('NGHE')) return 'LISTENING';
+    if (t.includes('WRITING') || t.includes('VIET') || t.includes('LUAN') || t.includes('THU')) return 'WRITING';
+    if (t.includes('READING') || t.includes('DOC')) return 'READING';
+    return '';
+}
+
+function elComputeLessonNum(classObj, dateStr) {
+    try {
+        if (classObj && classObj.schedule && typeof getCourseDates === 'function') {
+            const dates = getCourseDates(classObj.schedule);
+            const idx = dates.indexOf(dateStr);
+            if (idx >= 0) return idx + 1;
+        }
+    } catch (_) {}
+    const recorded = Object.keys((classObj && classObj.attendance) || {}).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+    const pos = recorded.indexOf(dateStr);
+    return pos >= 0 ? pos + 1 : 1;
+}
+
+function elFormatVnDate(dateIso) {
+    const m = String(dateIso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : String(dateIso || '');
+}
+
+function elParseIsoFromDue(raw) {
+    const s = String(raw || '').trim();
+    const mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (mIso) return `${mIso[1]}-${mIso[2]}-${mIso[3]}`;
+    const mVn = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (mVn) return `${mVn[3]}-${mVn[2].padStart(2, '0')}-${mVn[1].padStart(2, '0')}`;
+    return '';
+}
+
+function elSerializeInstructions(fields) {
+    const clip = (s, n) => String(s || '').trim().slice(0, n);
+    const cleanArr = (arr) => Array.isArray(arr) ? arr.map(x => String(x || '').trim()).filter(Boolean) : [];
+    const num = Math.max(1, parseInt(fields.lessonNum, 10) || 1);
+    const sk = String(fields.skill || elDetectSkill(fields.topic || fields.content) || '').toUpperCase();
+    const nx = clip(fields.next, 80);
+    const v = cleanArr(fields.absent);
+    const b = cleanArr(fields.noHw);
+    const t = cleanArr(fields.noLesson);
+    const pc = Math.max(0, parseInt(fields.photoCount, 10) || 0);
+    const u = Number(fields.updatedAt) || Date.now();
+    const build = (cLen, hLen, ntLen) => {
+        const obj = { n: num, sk, c: clip(fields.content, cLen), h: clip(fields.homework, hLen), nt: clip(fields.note, ntLen), nx, u };
+        if (v.length) obj.v = v;
+        if (b.length) obj.b = b;
+        if (t.length) obj.t = t;
+        if (pc > 0) obj.pc = pc;
+        return JSON.stringify(obj);
+    };
+    const budgets = [[360, 200, 200], [220, 130, 130], [140, 90, 90], [80, 60, 60]];
+    for (let i = 0; i < budgets.length; i++) {
+        const j = build(budgets[i][0], budgets[i][1], budgets[i][2]);
+        if (j.length <= 950) return j;
+    }
+    return build(60, 40, 40);
+}
+
+function elFetchDashboardJsonp(url) {
+    return new Promise((resolve, reject) => {
+        const cb = '__elCmSyncCb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+        const script = document.createElement('script');
+        let done = false;
+        const cleanup = () => {
+            try { delete window[cb]; } catch (_) { window[cb] = undefined; }
+            if (script.parentNode) script.parentNode.removeChild(script);
+        };
+        const timer = setTimeout(() => {
+            if (!done) { done = true; cleanup(); reject(new Error('timeout')); }
+        }, 20000);
+        window[cb] = (data) => {
+            if (!done) { done = true; clearTimeout(timer); cleanup(); resolve(data); }
+        };
+        script.onerror = () => {
+            if (!done) { done = true; clearTimeout(timer); cleanup(); reject(new Error('jsonp_error')); }
+        };
+        script.src = url + (url.includes('?') ? '&' : '?') + 'callback=' + cb;
+        document.head.appendChild(script);
+    });
+}
+
+async function elFetchDashboard() {
+    const url = `${ELEARNING_SYNC_API}?action=teacher_dashboard&days=1&classCode=ALL&key=${encodeURIComponent(ELEARNING_SYNC_KEY)}&_t=${Date.now()}`;
+    try {
+        const res = await fetch(url, { method: 'GET' });
+        if (res.ok) return await res.json();
+    } catch (_) {}
+    return await elFetchDashboardJsonp(url);
+}
+
+async function pushSessionToElearning(classObj, dateStr) {
+    if (!classObj || !dateStr || !classObj.attendance || !classObj.attendance[dateStr]) return false;
+    const clsCode = elNormalizeClassCode(classObj.name);
+    if (!clsCode || clsCode === 'CB206') return false;
+    const rec = classObj.attendance[dateStr];
+    const det = rec.details || {};
+    const idToName = {};
+    (classObj.students || []).forEach(s => { if (s && s.id && s.name) idToName[s.id] = String(s.name).trim(); });
+    const absent = (rec.absentIds || []).map(id => idToName[id]).filter(Boolean);
+    const noHw = (rec.noHomeworkIds || []).map(id => idToName[id]).filter(Boolean);
+    const noLesson = (rec.noLessonIds || []).map(id => idToName[id]).filter(Boolean);
+    const hasDetails = !!(String(det.topic || '').trim() || String(det.content || '').trim() || String(det.homework || '').trim() || String(det.note || '').trim() || String(det.next || '').trim());
+    const hasAtt = absent.length > 0 || noHw.length > 0 || noLesson.length > 0;
+    const photoCount = Number(rec.photoCount) || 0;
+    if (!hasDetails && !hasAtt && photoCount === 0) return false;
+
+    const lessonNum = elComputeLessonNum(classObj, dateStr);
+    const topic = String(det.topic || '').trim() || `BUỔI ${lessonNum} (${elFormatVnDate(dateStr)})`;
+    const skill = elDetectSkill(topic) || elDetectSkill(det.content || '');
+    const key = `${clsCode}|${dateStr}`;
+    const existing = elearningLessonIdMap[key];
+    const id = rec.elearningId || (existing && existing.id) || `lp_cm_${clsCode}_${dateStr}`;
+    const nowTs = Number(rec.updatedAt) || Date.now();
+    const instructions = elSerializeInstructions({
+        lessonNum, skill,
+        content: det.content || '',
+        homework: det.homework || '',
+        note: det.note || '',
+        next: det.next || '',
+        topic, absent, noHw, noLesson, photoCount, updatedAt: nowTs
+    });
+
+    try {
+        const res = await fetch(ELEARNING_SYNC_API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+                action: 'save_assignment',
+                key: ELEARNING_SYNC_KEY,
+                id,
+                classCode: clsCode,
+                level: elInferLevel(clsCode),
+                title: topic,
+                siteId: ELEARNING_LESSON_SITE_ID,
+                siteName: `Buổi ${lessonNum}${skill ? ` | ${skill}` : ''}`,
+                instructions,
+                dueDate: dateStr
+            })
+        });
+        const json = await res.json().catch(() => null);
+        if (json && json.ok) {
+            rec.elearningId = id;
+            rec.updatedAt = nowTs;
+            elearningLessonIdMap[key] = { id, updatedAt: nowTs };
+            try { localStorage.setItem('attendance_app_v2', JSON.stringify(appState)); } catch (_) {}
+            return true;
+        }
+    } catch (_) {}
+    return false;
+}
+
+function schedulePushSessionToElearning(classObj, dateStr, immediate) {
+    if (!classObj || !dateStr) return;
+    const key = `${elNormalizeClassCode(classObj.name)}|${dateStr}`;
+    if (elearningPushTimers[key]) clearTimeout(elearningPushTimers[key]);
+    elearningPushTimers[key] = setTimeout(() => {
+        delete elearningPushTimers[key];
+        pushSessionToElearning(classObj, dateStr);
+    }, immediate ? 150 : 1500);
+}
+
+async function syncWithElearningCloud() {
+    if (elearningSyncInFlight) return;
+    elearningSyncInFlight = true;
+    try {
+        const res = await elFetchDashboard();
+        if (!res || !res.ok || !Array.isArray(res.assignments)) return;
+
+        const remoteLessons = [];
+        res.assignments.forEach((a) => {
+            if (!a || String(a.siteId || '').trim() !== ELEARNING_LESSON_SITE_ID) return;
+            let p = {};
+            const inst = String(a.instructions || '').trim();
+            if (inst.startsWith('{')) { try { p = JSON.parse(inst); } catch (_) { p = { c: inst }; } }
+            else if (inst) p = { c: inst };
+            const classCode = elNormalizeClassCode(a.classCode);
+            const dateIso = elParseIsoFromDue(a.dueDate);
+            if (!classCode || !dateIso) return;
+            const updatedAt = Number(p.u) || 0;
+            const item = {
+                id: a.id,
+                classCode,
+                dateIso,
+                topic: String(a.title || '').trim(),
+                content: String(p.c || '').trim(),
+                homework: String(p.h || '').trim(),
+                note: String(p.nt || '').trim(),
+                next: String(p.nx || '').trim(),
+                absent: Array.isArray(p.v) ? p.v : [],
+                noHw: Array.isArray(p.b) ? p.b : [],
+                noLesson: Array.isArray(p.t) ? p.t : [],
+                photoCount: Math.max(0, Number(p.pc) || 0),
+                updatedAt
+            };
+            remoteLessons.push(item);
+            elearningLessonIdMap[`${classCode}|${dateIso}`] = { id: a.id, updatedAt };
+        });
+
+        // Bước 1: Kéo các buổi mới/đã sửa từ E-Learning Profile -> CLASS MANAGEMENT
+        let pulledCount = 0;
+        remoteLessons.forEach((lp) => {
+            const clsObj = (appState.classes || []).find(c => elNormalizeClassCode(c.name) === lp.classCode);
+            if (!clsObj) return;
+            if (!clsObj.attendance) clsObj.attendance = {};
+            const localRec = clsObj.attendance[lp.dateIso];
+            const localUp = localRec ? (Number(localRec.updatedAt) || 0) : 0;
+            const localDet = (localRec && localRec.details) || {};
+            const localHasContent = !!(localDet.topic || localDet.content || localDet.homework || localDet.note);
+            const remoteHasContent = !!(lp.topic || lp.content || lp.homework || lp.note);
+
+            const shouldPull = !localRec || (lp.updatedAt > 0 && lp.updatedAt > localUp + 500) || (!localHasContent && remoteHasContent && localUp === 0);
+            if (!shouldPull) {
+                if (localRec && !localRec.elearningId) localRec.elearningId = lp.id;
+                return;
+            }
+            const mapNames = (names) => {
+                const set = new Set((names || []).map(elSlugName).filter(Boolean));
+                return (clsObj.students || []).filter(s => s && set.has(elSlugName(s.name))).map(s => s.id);
+            };
+            clsObj.attendance[lp.dateIso] = {
+                absentIds: mapNames(lp.absent),
+                noHomeworkIds: mapNames(lp.noHw),
+                noLessonIds: mapNames(lp.noLesson),
+                details: {
+                    topic: lp.topic,
+                    content: lp.content,
+                    homework: lp.homework,
+                    note: lp.note,
+                    next: lp.next
+                },
+                photoCount: Math.max(lp.photoCount, (localRec && localRec.photoCount) || 0),
+                updatedAt: lp.updatedAt || Date.now(),
+                elearningId: lp.id
+            };
+            pulledCount++;
+        });
+
+        if (pulledCount > 0) {
+            appState.lastModified = Date.now();
+            try { localStorage.setItem('attendance_app_v2', JSON.stringify(appState)); } catch (_) {}
+            if (appState.selectedClassId) renderMatrix();
+            else showHomeView();
+            if (typeof showToast === 'function') {
+                showToast(`Đã tự động đồng bộ ${pulledCount} buổi học từ E-Learning!`);
+            }
+        }
+
+        // Bước 2: Đẩy các buổi cũ/mới hơn của các lớp đang dạy từ CLASS MANAGEMENT -> E-Learning Profile
+        const toPush = [];
+        (appState.classes || []).forEach((clsObj) => {
+            if (!clsObj || clsObj.archived || !clsObj.attendance) return;
+            const clsCode = elNormalizeClassCode(clsObj.name);
+            if (!clsCode || clsCode === 'CB206') return;
+            Object.keys(clsObj.attendance).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().forEach((dateStr) => {
+                const rec = clsObj.attendance[dateStr];
+                if (!rec) return;
+                const det = rec.details || {};
+                const hasAny = !!(
+                    (det.topic || det.content || det.homework || det.note || det.next || '').trim() ||
+                    (rec.absentIds && rec.absentIds.length) ||
+                    (rec.noHomeworkIds && rec.noHomeworkIds.length) ||
+                    (rec.noLessonIds && rec.noLessonIds.length) ||
+                    (rec.photoCount > 0)
+                );
+                if (!hasAny) return;
+                const remoteInfo = elearningLessonIdMap[`${clsCode}|${dateStr}`];
+                const localUp = Number(rec.updatedAt) || 0;
+                if (!remoteInfo || (localUp > 0 && localUp > (remoteInfo.updatedAt || 0) + 500)) {
+                    toPush.push({ clsObj, dateStr });
+                }
+            });
+        });
+
+        if (toPush.length > 0) {
+            let pushedCount = 0;
+            for (let i = 0; i < toPush.length; i++) {
+                const ok = await pushSessionToElearning(toPush[i].clsObj, toPush[i].dateStr);
+                if (ok) pushedCount++;
+            }
+            if (pushedCount > 0 && typeof showToast === 'function') {
+                showToast(`Đã tự động đẩy ${pushedCount} buổi học sang E-Learning!`);
+            }
+        }
+    } catch (_) {
+    } finally {
+        elearningSyncInFlight = false;
     }
 }
 
