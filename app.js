@@ -674,10 +674,12 @@ function init() {
         }
     }
     
-    // Auto fetch from cloud on load
-    fetchFromCloud();
-    // Đồng bộ 2 chiều tự động với E-Learning Profile (qua Google Sheet chung)
-    setTimeout(() => { syncWithElearningCloud(); }, 400);
+    // Auto fetch from cloud on load (cloud fetch will trigger E-Learning sync when done)
+    if (localStorage.getItem('googleAppsScriptUrl')) {
+        fetchFromCloud();
+    } else {
+        setTimeout(() => { syncWithElearningCloud(); }, 300);
+    }
 }
 
 // Theme
@@ -1441,12 +1443,12 @@ async function fetchFromCloud() {
             }
         }
         updateCloudStatus('Đã đồng bộ', 'fa-check');
-        syncWithElearningCloud();
     } catch(e) {
         console.error(e);
         updateCloudStatus('Lỗi kết nối', 'fa-triangle-exclamation');
     } finally {
         setTimeout(() => updateCloudStatus('Đám mây: Bật', 'fa-cloud'), 3000);
+        syncWithElearningCloud();
     }
 }
 
@@ -2563,12 +2565,23 @@ function elFormatVnDate(dateIso) {
     return m ? `${m[3]}/${m[2]}/${m[1]}` : String(dateIso || '');
 }
 
-function elParseIsoFromDue(raw) {
+function elParseIsoFromDue(raw, fallbackId, payloadDate) {
+    if (payloadDate && /^\d{4}-\d{2}-\d{2}$/.test(String(payloadDate).trim())) {
+        return String(payloadDate).trim();
+    }
     const s = String(raw || '').trim();
     const mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (mIso) return `${mIso[1]}-${mIso[2]}-${mIso[3]}`;
     const mVn = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
     if (mVn) return `${mVn[3]}-${mVn[2].padStart(2, '0')}-${mVn[1].padStart(2, '0')}`;
+    const mEng = s.match(/^[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d{4})/);
+    if (mEng) {
+        const monMap = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
+        const mm = monMap[mEng[1].toLowerCase()];
+        if (mm) return `${mEng[3]}-${mm}-${mEng[2].padStart(2, '0')}`;
+    }
+    const mId = String(fallbackId || '').match(/(\d{4}-\d{2}-\d{2})/);
+    if (mId) return mId[1];
     return '';
 }
 
@@ -2576,6 +2589,7 @@ function elSerializeInstructions(fields) {
     const clip = (s, n) => String(s || '').trim().slice(0, n);
     const cleanArr = (arr) => Array.isArray(arr) ? arr.map(x => String(x || '').trim()).filter(Boolean) : [];
     const num = Math.max(1, parseInt(fields.lessonNum, 10) || 1);
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(fields.dateIso || '')) ? String(fields.dateIso) : '';
     const sk = String(fields.skill || elDetectSkill(fields.topic || fields.content) || '').toUpperCase();
     const nx = clip(fields.next, 80);
     const v = cleanArr(fields.absent);
@@ -2585,6 +2599,7 @@ function elSerializeInstructions(fields) {
     const u = Number(fields.updatedAt) || Date.now();
     const build = (cLen, hLen, ntLen) => {
         const obj = { n: num, sk, c: clip(fields.content, cLen), h: clip(fields.homework, hLen), nt: clip(fields.note, ntLen), nx, u };
+        if (d) obj.d = d;
         if (v.length) obj.v = v;
         if (b.length) obj.b = b;
         if (t.length) obj.t = t;
@@ -2655,7 +2670,7 @@ async function pushSessionToElearning(classObj, dateStr) {
     const id = rec.elearningId || (existing && existing.id) || `lp_cm_${clsCode}_${dateStr}`;
     const nowTs = Number(rec.updatedAt) || Date.now();
     const instructions = elSerializeInstructions({
-        lessonNum, skill,
+        lessonNum, dateIso: dateStr, skill,
         content: det.content || '',
         homework: det.homework || '',
         note: det.note || '',
@@ -2717,7 +2732,7 @@ async function syncWithElearningCloud() {
             if (inst.startsWith('{')) { try { p = JSON.parse(inst); } catch (_) { p = { c: inst }; } }
             else if (inst) p = { c: inst };
             const classCode = elNormalizeClassCode(a.classCode);
-            const dateIso = elParseIsoFromDue(a.dueDate);
+            const dateIso = elParseIsoFromDue(a.dueDate, a.id, p.d);
             if (!classCode || !dateIso) return;
             const updatedAt = Number(p.u) || 0;
             const item = {
@@ -2814,14 +2829,32 @@ async function syncWithElearningCloud() {
             });
         });
 
+        // Đẩy các buổi mới nhất trước để cô thấy ngay các buổi gần đây, chạy 3 luồng song song cho nhanh
+        toPush.sort((a, b) => b.dateStr.localeCompare(a.dateStr));
+
         if (toPush.length > 0) {
             let pushedCount = 0;
-            for (let i = 0; i < toPush.length; i++) {
-                const ok = await pushSessionToElearning(toPush[i].clsObj, toPush[i].dateStr);
-                if (ok) pushedCount++;
+            let cursor = 0;
+            const total = toPush.length;
+            if (typeof showToast === 'function') {
+                showToast(`Đang đồng bộ ${total} buổi học sang E-Learning...`);
             }
+            const worker = async () => {
+                while (cursor < total) {
+                    const idx = cursor++;
+                    const item = toPush[idx];
+                    const ok = await pushSessionToElearning(item.clsObj, item.dateStr);
+                    if (ok) {
+                        pushedCount++;
+                        updateCloudStatus(`E-Learning ${pushedCount}/${total}`, 'fa-spinner fa-spin');
+                    }
+                }
+            };
+            await Promise.all([worker(), worker(), worker()]);
+            updateCloudStatus('Đã đồng bộ', 'fa-check');
+            setTimeout(() => updateCloudStatus('Đám mây: Bật', 'fa-cloud'), 3000);
             if (pushedCount > 0 && typeof showToast === 'function') {
-                showToast(`Đã tự động đẩy ${pushedCount} buổi học sang E-Learning!`);
+                showToast(`Đã đồng bộ đủ ${pushedCount}/${total} buổi học sang E-Learning!`);
             }
         }
     } catch (_) {
