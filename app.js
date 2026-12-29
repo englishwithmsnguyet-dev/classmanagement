@@ -67,7 +67,7 @@ const SEED_STUDENTS = {
         "Nguyễn Duy Hồng Anh", "Nguyễn Ngọc Minh Anh", "Nguyễn Lê Mỹ Hân", "Nguyễn Hồng Minh Huy",
         "Nguyễn Quốc Khải", "Lê Nguyễn Gia Khánh", "Nguyễn Hữu Khánh", "Hồ Thị Ngọc Lan",
         "Trần Thị Hồng Lỉnh", "Võ Thị Triệu Minh", "Hứa Đình Nghi", "Võ Thị Bảo Ngọc",
-        "Lê Tiến Phát", "Nguyễn Kim Tiền", "Lê Thị Bảo Trân", "Võ Thị Diễm Trinh",
+        "Lê Tiến Phát", "Trần Hoàng Thông", "Nguyễn Kim Tiền", "Lê Thị Bảo Trân", "Võ Thị Diễm Trinh",
         "Nguyễn Tấn Trung", "Trần Thị Ánh Tuyết", "Đặng Nguyễn Khánh Uyên", "Nguyễn Thị Chúc Yến"
     ],
     "CB206": [
@@ -341,6 +341,16 @@ function ensureStudentNameFixes(state) {
         cb219.students.forEach(st => {
             if (st.name === 'Duy Thị Huỳnh Hân' || st.name === 'Huỳnh Hân') {
                 st.name = 'Duy Thị Quỳnh Hân';
+                changed = true;
+            }
+        });
+    }
+    const b212 = state.classes.find(c => c.name === 'B212');
+    if (b212 && b212.students) {
+        const hasTran = b212.students.some(st => st.name === 'Trần Hoàng Thông');
+        b212.students.forEach(st => {
+            if (st.name === 'Nguyễn Hoàng Thông' && !hasTran) {
+                st.name = 'Trần Hoàng Thông';
                 changed = true;
             }
         });
