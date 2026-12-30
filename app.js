@@ -347,13 +347,25 @@ function ensureStudentNameFixes(state) {
     }
     const b212 = state.classes.find(c => c.name === 'B212');
     if (b212 && b212.students) {
-        const hasTran = b212.students.some(st => st.name === 'Trần Hoàng Thông');
+        let hasTran = b212.students.some(st => st.name === 'Trần Hoàng Thông');
         b212.students.forEach(st => {
             if (st.name === 'Nguyễn Hoàng Thông' && !hasTran) {
                 st.name = 'Trần Hoàng Thông';
+                hasTran = true;
                 changed = true;
             }
         });
+        if (!hasTran && !b212.b212AddTranHoangThong_20261230) {
+            const idx = b212.students.findIndex(st => st.name === 'Lê Tiến Phát');
+            const newStudent = { id: generateId(), name: 'Trần Hoàng Thông' };
+            if (idx >= 0) {
+                b212.students.splice(idx + 1, 0, newStudent);
+            } else {
+                b212.students.push(newStudent);
+            }
+            b212.b212AddTranHoangThong_20261230 = true;
+            changed = true;
+        }
     }
     return changed;
 }
